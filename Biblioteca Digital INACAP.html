@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Biblioteca Digital INACAP</title>
+<style>
+:root{color-scheme:light;--red:#C41230;--b:1px solid #CCC;box-sizing:border-box}
+*{box-sizing:border-box}
+body{margin:0;background:#FFF;color:#222;font:14px/1.45 Inter,Arial,sans-serif}
+header{background:var(--red);color:#fff;display:flex;align-items:center;justify-content:space-between;padding:12px 20px;padding-top:calc(12px + env(safe-area-inset-top,0px));gap:10px;flex-wrap:wrap}
+header h1{font-size:18px;margin:0}
+.right{display:flex;gap:10px;align-items:center}
+.badge{border:1px solid #fff;padding:4px 12px;border-radius:3px;font-size:13px}
+.logout{background:none;border:1px solid #fff;color:#fff;padding:4px 10px;border-radius:3px;cursor:pointer}
+main{max-width:920px;margin:0 auto;padding:20px}
+h2{font-size:17px;margin:0 0 12px}h3{font-size:15px;margin:18px 0 8px}
+.box{border:var(--b);border-radius:3px;padding:16px;margin-bottom:16px;background:#fff}
+.sec{background:#FAFAFA;font-size:13px}
+.sec ul{margin:6px 0 0 18px;padding:0}
+.roles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px}
+.role{border:var(--b);border-radius:3px;padding:14px;text-align:center;cursor:pointer;background:#fff;font:inherit}
+.role.on{border:2px solid var(--red);color:var(--red);font-weight:bold;padding:13px}
+label{display:block;font-weight:bold;margin:10px 0 4px;font-size:13px}
+input,select{width:100%;padding:9px 10px;border:var(--b);border-radius:3px;font:inherit;background:#fff;color:#222}
+input:focus,select:focus{outline:2px solid #C4123055;border-color:var(--red)}
+.pw{position:relative}.pw span{position:absolute;left:9px;top:9px}.pw input{padding-left:32px}
+button.r,button.bl,button.g,button.x{border:0;color:#fff;padding:9px 16px;border-radius:3px;cursor:pointer;font:inherit;font-weight:bold}
+.r{background:var(--red)}.bl{background:#1F5FBF}.g{background:#2E8B3D}.x{background:#C41230}
+button:disabled{background:#BBB!important;cursor:not-allowed}
+.link{background:none;border:0;color:var(--red);cursor:pointer;font:inherit;text-decoration:underline;padding:0}
+.msg{padding:9px 12px;border-radius:3px;margin:10px 0;font-size:13px;border:1px solid}
+.err{background:#FDECEE;border-color:var(--red);color:#8A0C20}.ok{background:#EAF6EC;border-color:#2E8B3D;color:#1E5E29}
+.srch{display:flex;gap:8px;margin-bottom:14px}
+.book{display:flex;gap:14px;align-items:center;border:var(--b);border-radius:3px;padding:10px;margin-bottom:8px}
+.cover{width:54px;height:72px;background:#D9D9D9;border:var(--b);flex:none}
+.book .t{flex:1}.book small{color:#666}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{border:var(--b);padding:8px;text-align:left}th{background:#F3F3F3}
+.wrap{overflow-x:auto}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}
+.st{font-weight:bold}.Pendiente{color:#B36B00}.Aprobado{color:#2E8B3D}.Rechazado{color:var(--red)}.Devuelto{color:#555}
+.modal{position:fixed;inset:0;background:#0006;display:flex;align-items:center;justify-content:center;padding:16px;z-index:9}
+.modal .box{max-width:400px;width:100%;margin:0}
+.demo{font-size:12px;color:#555}
+@media(max-width:600px){.two,.roles{grid-template-columns:1fr}}
+</style></head><body>
+<header><h1>Biblioteca Digital INACAP</h1><div class="right"><span class="badge" id="badge">Rol: -</span><button class="logout" id="lo" style="display:none" onclick="logout()">Salir</button></div></header>
+<main id="app"></main>
+<div id="modal"></div>
+<script>
+const ROLES=["Estudiante","Bibliotecario","Administrador"];
+const POLICY=/^(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/;
+const MAXF=5,LOCK_MIN=5;
+let users=[],reqs=[],fails={},locks={},sel=null,ses=null,q="",rid=1;
+let books=[
+ {id:1,t:"Estructuras de Datos",a:"Weiss, M.",isbn:"978-0132576277",s:3},
+ {id:2,t:"Bases de Datos Oracle",a:"Loney, K.",isbn:"978-0071604635",s:2},
+ {id:3,t:"Redes y Seguridad TI",a:"Stallings, W.",isbn:"978-0134444284",s:1},
+ {id:4,t:"Ingeniería de Software Ágil",a:"Sommerville, I.",isbn:"978-0133943030",s:4}];
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const today=()=>new Date().toLocaleDateString("es-CL");
+async function hash(p,s){const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s+p));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("")}
+async function mk(name,email,role,pw){const salt=[...crypto.getRandomValues(new Uint8Array(8))].map(x=>x.toString(16).padStart(2,"0")).join("");return{name,email:email.toLowerCase(),role,salt,hash:await hash(pw,salt)}}
+function badge(){$("badge").textContent="Rol: "+(ses?ses.role:sel||"-");$("lo").style.display=ses?"":"none"}
+function render(){badge();if(!ses)return login();({Estudiante:student,Bibliotecario:librarian,Administrador:admin})[ses.role]()}
+
+/* ---------- LOGIN ---------- */
+function login(){
+$("app").innerHTML=`<div style="max-width:520px;margin:0 auto"><div class="box"><h2>Inicio de sesión</h2>
+<div class="roles">${ROLES.map(r=>`<button class="role ${sel===r?"on":""}" onclick="pick('${r}')">${r}</button>`).join("")}</div>
+<label for="u">Usuario / correo institucional</label><input id="u" type="text" autocomplete="username" placeholder="nombre@inacap.cl">
+<label for="p">Contraseña</label><div class="pw"><span>🔒</span><input id="p" type="password" autocomplete="current-password" placeholder="Contraseña" onkeydown="if(event.key==='Enter')doLogin()"></div>
+<div id="lm"></div>
+<button class="r" style="width:100%;margin-top:6px" onclick="doLogin()">Ingresar</button>
+<p style="margin:12px 0 0"><button class="link" onclick="resetModal()">¿Olvidaste tu contraseña? → Restablecer contraseña</button></p></div>
+<div class="box sec"><b>Seguridad del sistema</b><ul><li>Máximo 5 intentos fallidos antes de bloqueo temporal de la cuenta.</li><li>Contraseña segura: mín. 8 caracteres, una mayúscula, un número y un símbolo.</li><li>Cifrado en tránsito (HTTPS/TLS) y en reposo (hash con salt).</li></ul></div>
+<div class="box demo"><b>Cuentas de demostración</b><br>estudiante@inacap.cl · Estud#2026<br>biblio@inacap.cl · Biblio#2026<br>admin@inacap.cl · Admin#2026</div></div>`}
+function pick(r){const u=$("u").value,p=$("p").value;sel=r;login();$("u").value=u;$("p").value=p;badge()}
+function note(t,c){$("lm").innerHTML=`<div class="msg ${c}">${t}</div>`}
+async function doLogin(){
+ const email=$("u").value.trim().toLowerCase(),pw=$("p").value;
+ if(!sel)return note("Selecciona primero un perfil (Estudiante, Bibliotecario o Administrador).","err");
+ if(!email||!pw)return note("Ingresa usuario y contraseña.","err");
+ if(locks[email]&&locks[email]>Date.now()){const m=Math.ceil((locks[email]-Date.now())/60000);return note(`Cuenta bloqueada temporalmente por ${MAXF} intentos fallidos. Intenta nuevamente en ${m} min o restablece tu contraseña.`,"err")}
+ if(locks[email]){delete locks[email];fails[email]=0}
+ if(!POLICY.test(pw))return note("La contraseña debe tener mín. 8 caracteres, una mayúscula, un número y un símbolo.","err");
+ const u=users.find(x=>x.email===email&&x.role===sel);
+ if(u&&await hash(pw,u.salt)===u.hash){fails[email]=0;ses=u;sel=u.role;return render()}
+ fails[email]=(fails[email]||0)+1;
+ if(fails[email]>=MAXF){locks[email]=Date.now()+LOCK_MIN*60000;return note(`Cuenta bloqueada por ${LOCK_MIN} minutos tras ${MAXF} intentos fallidos.`,"err")}
+ note(`Credenciales o perfil incorrectos. Intentos fallidos: ${fails[email]} de ${MAXF}.`,"err")}
+function logout(){ses=null;sel=null;q="";render()}
+function resetModal(){
+$("modal").innerHTML=`<div class="modal"><div class="box"><h2>Restablecer contraseña</h2><label for="re">Correo institucional</label><input id="re" type="email" placeholder="nombre@inacap.cl"><div id="rm"></div>
+<div style="display:flex;gap:8px;margin-top:12px"><button class="r" onclick="sendReset()">Solicitar enlace</button><button class="link" onclick="$('modal').innerHTML=''">Cerrar</button></div></div></div>`}
+function sendReset(){const e=$("re").value.trim();
+ $("rm").innerHTML=/^\S+@\S+\.\S+$/.test(e)?`<div class="msg ok">Si la cuenta existe, enviamos un enlace seguro a ${esc(e)}. El enlace expira en 30 minutos.</div>`:`<div class="msg err">Ingresa un correo válido.</div>`}
+
+/* ---------- ESTUDIANTE ---------- */
+function student(){
+$("app").innerHTML=`<h2>Catálogo de libros</h2><div class="srch"><input id="q" placeholder="Buscar por título, autor o ISBN..." value="${esc(q)}" oninput="q=this.value;list()"><button class="r" onclick="list()">Buscar</button></div><div id="bl"></div><h3>Mi historial de solicitudes</h3><div class="box wrap" id="hi"></div>`;list();hist()}
+function list(){const t=q.toLowerCase();const r=books.filter(b=>[b.t,b.a,b.isbn].some(x=>x.toLowerCase().includes(t)));
+$("bl").innerHTML=r.map(b=>`<div class="book"><div class="cover"></div><div class="t"><b>${esc(b.t)}</b><br><small>${esc(b.a)} · ISBN ${b.isbn}</small><br><small>${b.s>0?`Disponibles: ${b.s} ejemplares`:"Sin ejemplares disponibles"}</small></div><button class="r" ${b.s<1?"disabled":""} onclick="request(${b.id})">Solicitar</button></div>`).join("")||`<div class="msg err">Sin resultados.</div>`}
+function request(id){const b=books.find(x=>x.id===id);
+ if(reqs.some(r=>r.email===ses.email&&r.bid===id&&r.st==="Pendiente"))return alert("Ya tienes una solicitud pendiente para este libro.");
+ reqs.push({id:rid++,email:ses.email,who:ses.name,bid:id,book:b.t,date:today(),st:"Pendiente"});hist();alert("Solicitud enviada al Bibliotecario.")}
+function hist(){const m=reqs.filter(r=>r.email===ses.email);
+$("hi").innerHTML=m.length?`<table><tr><th>Libro</th><th>Fecha</th><th>Estado</th></tr>${m.map(r=>`<tr><td>${esc(r.book)}</td><td>${r.date}</td><td class="st ${r.st}">${r.st}</td></tr>`).join("")}</table>`:"Aún no tienes solicitudes."}
+
+/* ---------- BIBLIOTECARIO ---------- */
+function librarian(){
+$("app").innerHTML=`<h2>Solicitudes de préstamo</h2><div class="box wrap"><table><tr><th>Estudiante</th><th>Libro solicitado</th><th>Fecha</th><th>Estado</th><th>Acción</th></tr>${reqs.map(r=>`<tr><td>${esc(r.who)}</td><td>${esc(r.book)}</td><td>${r.date}</td><td class="st ${r.st}">${r.st}</td><td>${
+ r.st==="Pendiente"?`<button class="g" onclick="decide(${r.id},true)">OK</button> <button class="x" onclick="decide(${r.id},false)">X</button>`:
+ r.st==="Aprobado"?`<button class="bl" onclick="giveBack(${r.id})">Registrar devolución</button>`:"—"}</td></tr>`).join("")||`<tr><td colspan="5">No hay solicitudes.</td></tr>`}</table></div>
+<h2>Inventario</h2><div class="box wrap"><table><tr><th>Libro</th><th>Stock</th><th>Reponer</th></tr>${books.map(b=>`<tr><td>${esc(b.t)}</td><td><b>${b.s}</b></td><td><input id="rs${b.id}" type="number" min="1" value="1" style="width:70px;display:inline-block"> <button class="r" onclick="restock(${b.id})">Reponer</button></td></tr>`).join("")}</table></div>`}
+function decide(id,ok){const r=reqs.find(x=>x.id===id),b=books.find(x=>x.id===r.bid);
+ if(ok){if(b.s<1)return alert("Sin stock para aprobar.");b.s--;r.st="Aprobado"}else r.st="Rechazado";librarian()}
+function giveBack(id){const r=reqs.find(x=>x.id===id);r.st="Devuelto";books.find(x=>x.id===r.bid).s++;librarian()}
+function restock(id){const n=parseInt($("rs"+id).value);if(n>0){books.find(x=>x.id===id).s+=n;librarian()}}
+
+/* ---------- ADMINISTRADOR ---------- */
+function admin(){
+$("app").innerHTML=`<h2>Gestión de usuarios</h2><div class="box"><div class="two">
+<div><label for="an">Nombre completo</label><input id="an"><label for="ar">Rol asignado</label><select id="ar">${ROLES.map(r=>`<option>${r}</option>`).join("")}</select></div>
+<div><label for="ae">Correo institucional</label><input id="ae" type="email" placeholder="nombre@inacap.cl"><label for="ap">Contraseña temporal</label><input id="ap" type="text" autocomplete="off"></div></div>
+<div id="am"></div><button class="r" onclick="addUser()">Crear usuario</button></div>
+<div class="box wrap"><table><tr><th>Nombre</th><th>Correo</th><th>Rol</th></tr>${users.map(u=>`<tr><td>${esc(u.name)}</td><td>${esc(u.email)}</td><td>${u.role}</td></tr>`).join("")}</table></div>
+<h2>Restablecer contraseña</h2><div class="box"><label for="rt">Usuario a restablecer</label><input id="rt" placeholder="correo institucional"><div id="rm2"></div><button class="bl" style="margin-top:10px" onclick="adminReset()">Enviar enlace seguro</button><p class="demo">El enlace seguro expira en 30 minutos.</p></div>
+<div class="box sec"><b>Políticas de seguridad vigentes</b><ul><li>Cifrado en tránsito con TLS/HTTPS.</li><li>Contraseñas almacenadas con hash + salt.</li><li>Bloqueo temporal tras 5 intentos fallidos.</li><li>Enlaces de restablecimiento con expiración en 30 minutos.</li><li>Contraseña: mín. 8 caracteres, mayúscula, número y símbolo.</li></ul></div>`}
+async function addUser(){const n=$("an").value.trim(),e=$("ae").value.trim().toLowerCase(),r=$("ar").value,p=$("ap").value,m=$("am");
+ const bad=t=>m.innerHTML=`<div class="msg err">${t}</div>`;
+ if(!n||!e||!p)return bad("Completa todos los campos.");
+ if(!/^\S+@\S+\.\S+$/.test(e))return bad("Correo no válido.");
+ if(users.some(u=>u.email===e&&u.role===r))return bad("Ya existe ese usuario con ese rol.");
+ if(!POLICY.test(p))return bad("La contraseña temporal no cumple la política: mín. 8 caracteres, mayúscula, número y símbolo.");
+ users.push(await mk(n,e,r,p));admin();$("am").innerHTML=`<div class="msg ok">Usuario ${esc(n)} creado como ${r}.</div>`}
+function adminReset(){const u=$("rt").value.trim().toLowerCase(),f=users.find(x=>x.email===u);
+ $("rm2").innerHTML=f?`<div class="msg ok">Enlace seguro enviado a ${esc(u)}. Expira en 30 minutos.</div>`:`<div class="msg err">Usuario no encontrado.</div>`;
+ if(f){delete locks[u];fails[u]=0}}
+
+(async()=>{users=await Promise.all([mk("Ana Estudiante","estudiante@inacap.cl","Estudiante","Estud#2026"),mk("Luis Bibliotecario","biblio@inacap.cl","Bibliotecario","Biblio#2026"),mk("Admin Sistema","admin@inacap.cl","Administrador","Admin#2026")]);render()})();
+</script></body></html>
